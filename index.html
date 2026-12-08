@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kísérleti szőlőültetvények – térkép mockup</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@10.2.1/ol.css">
+<style>
+:root{--ink:#1f2937;--muted:#4b5563;--accent:#f6a04d;--card:#fff;--shadow:0 4px 18px rgba(15,23,42,.16)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font:15px/1.45 -apple-system,system-ui,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink)}
+#map{position:absolute;inset:0;background:#dbe8ec}
+.card{position:absolute;background:var(--card);border-radius:16px;box-shadow:var(--shadow)}
+#panel{left:16px;top:16px;width:284px;padding:16px;display:flex;flex-direction:column;gap:12px;max-height:calc(100% - 32px);overflow:auto;z-index:2}
+#panel h1{margin:0;font-size:18px;line-height:1.2}
+#panel p{margin:2px 0 0;font-size:13px;color:var(--muted)}
+.cats{display:flex;flex-direction:column;gap:4px}
+.cat{display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:6px 8px;border:1px solid transparent;border-radius:8px;background:none;font:inherit;font-size:14px;color:var(--ink);cursor:pointer;text-align:left}
+.cat:hover{background:#f3f4f6}
+.cat[aria-pressed=true]{background:#fff4e8;border-color:var(--accent)}
+.dot{width:12px;height:12px;border-radius:3px;flex:none}
+.cat .n{margin-left:auto;font-size:12px;color:#6b7280}
+#clear{align-self:flex-start;border:0;background:none;padding:2px 0;font:inherit;font-size:13px;color:#b45309;text-decoration:underline;cursor:pointer}
+hr{border:0;border-top:1px solid #e5e7eb;margin:2px 0}
+.lbl{font-size:12px;color:#6b7280;margin-bottom:6px}
+.seg{display:flex;background:#f3f4f6;border-radius:999px;padding:3px}
+.seg button{flex:1;min-height:34px;border:0;border-radius:999px;background:none;font:inherit;font-size:14px;cursor:pointer;color:var(--ink)}
+.seg button[aria-pressed=true]{background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.15);font-weight:600}
+.row{display:flex;align-items:center;gap:10px;font-size:14px;min-height:36px}
+.row input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent)}
+input[type=range]{width:100%;accent-color:var(--accent)}
+#info{right:16px;top:16px;width:320px;padding:18px;display:none;flex-direction:column;gap:12px;max-height:calc(100% - 32px);overflow:auto;z-index:2}
+#info.on{display:flex}
+#info .head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+#info .catline{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:#374151}
+#info h2{margin:4px 0 0;font-size:30px;line-height:1.05;font-weight:800}
+#info .title{margin:0;font-size:16px;font-weight:600}
+#info .note{margin:0;font-size:14px;color:#374151}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{padding:5px 10px;border-radius:999px;font-size:13px;font-weight:600;border:1px solid}
+#close{width:36px;height:36px;flex:none;border:0;border-radius:999px;background:#f3f4f6;cursor:pointer;display:grid;place-items:center}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ol-zoom{top:auto;left:auto;right:16px;bottom:40px;background:none}
+.ol-zoom button{width:40px;height:40px;font-size:20px;background:#fff;color:var(--ink);box-shadow:var(--shadow);border-radius:10px!important;margin:4px 0}
+.ol-attribution{font-size:11px}
+@media (max-width:720px){
+#panel{right:8px;left:8px;top:8px;width:auto;max-height:42%}
+.cats{flex-direction:row;overflow-x:auto}.cat{flex:none;width:auto}
+#info{left:8px;right:8px;top:auto;bottom:8px;width:auto;max-height:48%}
+}
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<aside id="panel" class="card">
+  <div>
+    <h1>Kísérleti szőlőültetvények</h1>
+    <p>Kattints egy parcellára a részletekért</p>
+  </div>
+  <div class="cats" id="cats"></div>
+  <button id="clear" type="button" hidden>Szűrés törlése</button>
+  <hr>
+  <div>
+    <div class="lbl">Alaptérkép</div>
+    <div class="seg" role="group" aria-label="Alaptérkép">
+      <button type="button" data-base="osm" aria-pressed="false">Térkép</button>
+      <button type="button" data-base="sat" aria-pressed="true">Műhold</button>
+    </div>
+  </div>
+  <div>
+    <label class="row"><input type="checkbox" id="ortho" checked> KFK légifotó</label>
+    <input type="range" id="orthoOp" min="0" max="100" value="85" aria-label="Légifotó átlátszósága">
+  </div>
+</aside>
+
+<section id="info" class="card" aria-live="polite">
+  <div class="head">
+    <div>
+      <span class="catline"><span class="dot" id="iDot"></span><span id="iCat"></span></span>
+      <h2 id="iCode"></h2>
+    </div>
+    <button id="close" type="button" aria-label="Infobox bezárása"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#111827" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <p class="title" id="iTitle"></p>
+  <div id="iVarsWrap"><div class="lbl">Fajták</div><div class="chips" id="iVars"></div></div>
+  <p class="note" id="iNote"></p>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/ol@10.2.1/dist/ol.js"></script>
+<script>
+if (typeof ol === 'undefined') {
+  document.getElementById('map').innerHTML = '<p style="max-width:420px;margin:120px auto;padding:20px;background:#fff;border-radius:12px;font:15px/1.5 system-ui,sans-serif">Az OpenLayers nem töltődött be. Ez az előnézet nem enged külső térképszervereket: töltsd le a fájlt, és nyisd meg böngészőben (vagy tedd fel egy webszerverre).</p>';
+  throw new Error('OpenLayers nem érhető el');
+}
+{
+/* --- Georeferálás: KFK-kép pixel -> WGS84 (3 pontos affin illesztés Esri World Imageryre) --- */
+const k2ll = ([x, y]) => {
+  const sx = 1.5359 * x + 0.00046 * y - 289.8;
+  const sy = 0.0387 * x + 1.0131 * y - 168.95;
+  return [20.3755 + sx * 0.017 / 1100, 47.8695 - sy * 0.0135 / 1302];
+};
+const k2m = (p) => ol.proj.fromLonLat(k2ll(p));
+const ORTHO_URL = 'https://kfk.uni-eszterhazy.hu/api/media/file/038de647724812b8bbf495c69d74640e88238e29';
+
+const CATS = {
+  min: ['Minőségi borszőlő-ültetvény', '#8a2a5c'],
+  gen: ['Génbank, gyűjtemény', '#2e7d4f'],
+  kis: ['Kísérleti parcella', '#2b62b0'],
+  fej: ['Fejlesztési terület', '#c2620c'],
+  egy: ['Gyümölcsös, fásított terület', '#6e7a2a'],
+  nod: ['Még nincs leírása', '#8b949c']
+};
+const M = 'Minőségi borszőlő-ültetvény';
+const INFO = {
+  'A3': ['min', M, ['Cabernet franc', 'Cabernet sauvignon', 'Kékfrankos', 'Pinot noir'], ''],
+  'A7': ['min', M, ['Merlot'], ''],
+  'A7/b': ['gen', 'Cabernet sauvignon szubklón-gyűjtemény', ['Cabernet sauvignon'], ''],
+  'A6/a': ['min', M, ['Kékfrankos', 'Syrah', 'Kadarka', 'Menoire', 'Pinot noir'], 'Klóngyűjtemény is.'],
+  'A4': ['min', M, ['Cabernet franc', 'Cabernet sauvignon'], 'Klóngyűjtemény is.'],
+  'A5': ['min', M, ['Kadarka'], ''],
+  'B7/c': ['fej', 'Az új génbank helye', [], 'Itt létesül a hazai borszőlőfajták gyűjteménye.'],
+  'B6/a': ['gen', 'Rezisztens és festő fajták gyűjteménye', [], ''],
+  'B6/b': ['gen', 'Rezisztens nemesítési anyagok mikroklón-gyűjteménye', [], ''],
+  'B10': ['min', M, ['Blauburger', 'Merlot', 'Menoire', 'Nero'], ''],
+  'B9': ['min', M, ['Pinot noir', 'Kékfrankos', 'Cabernet sauvignon', 'Blauburger', 'Merlot', 'Menoire', 'Nero'], ''],
+  'B13': ['min', M, ['Chardonnay', 'Leányka'], 'Vegyes ültetvény.'],
+  'C3/a': ['fej', 'Hárslevelű és Furmint telepítésére kijelölve', [], ''],
+  'B11': ['min', M, ['Cabernet franc', 'Nero', 'Turán'], ''],
+  'B8': ['min', M, ['Leányka', 'Chardonnay', 'Olasz rizling', 'Blauburger', 'Merlot', 'Nero'], ''],
+  'A8/b': ['kis', 'Lómenta fajtajelöltek klóntelepei', [], 'A klóntelepek törzsállományként szolgálnak. Állandó gyep, a terület fóliaház létesítésére is ki van jelölve.'],
+  'A9': ['min', M, ['Bianca'], ''],
+  'A8/a': ['min', M, ['Nero', 'Bianca', 'Zalagyöngye', 'Göcseji zamatos', 'Vértes csillaga'], ''],
+  'A8/c': ['gen', 'Klóngyűjtemény', ['Szürkebarát', 'Chardonnay', 'Piros tramini', 'Kékfrankos', 'Blauburger'], 'És további fajták.'],
+  'A6/c': ['min', M, ['Csókaszőlő'], ''],
+  'A6/b': ['kis', 'Lómenta-ültetvény', [], ''],
+  'B7/a': ['kis', 'Kísérleti ültetvény', ['Cabernet sauvignon'], ''],
+  'B7/b': ['gen', 'A kürti keresztezéses nemesítési programhoz köthető fajták gyűjteménye', [], ''],
+  'B5': ['gen', 'Kárpát-medencei borszőlőfajták klónszelekciós gyűjteménye', [], 'Klóngyűjtemény, állandó gyep.'],
+  'B6/c': ['egy', 'Gyümölcsös', [], 'Régi kertgazdálkodásból fennmaradt, szelektált alma-, körte- és birs-tájfajták gyűjteménye.'],
+  'B12/a': ['fej', 'Kivágott szőlőültetvény', [], ''],
+  'B13/c': ['egy', 'Fásított terület', [], ''],
+  'B12/b': ['egy', 'Fásított terület', [], '']
+};
+/* Parcellahatárok a KFK-kép pixelkoordinátáiban */
+const POLY = {
+  'A3': [[598,384],[648,354],[662,352],[686,396],[624,430]],
+  'A7': [[532,434],[560,404],[588,388],[614,430],[612,440],[554,472]],
+  'A7/b': [[516,438],[528,458],[522,462],[508,444]],
+  'A4': [[630,438],[694,402],[710,430],[648,466]],
+  'A5': [[650,474],[714,438],[726,464],[666,500]],
+  'A6/a': [[486,520],[570,472],[606,532],[524,582]],
+  'A6/b': [[574,470],[590,462],[624,518],[610,532]],
+  'A6/c': [[596,458],[624,446],[656,506],[630,520]],
+  'A9': [[368,516],[384,508],[404,540],[374,562]],
+  'A8/a': [[366,574],[370,572],[410,648],[376,668],[366,664]],
+  'A8/b': [[374,570],[412,546],[454,620],[416,644]],
+  'A8/c': [[418,544],[462,514],[470,516],[510,586],[458,618]],
+  'B1': [[716,492],[754,554],[708,580],[672,518]],
+  'B2': [[758,560],[802,534],[866,582],[862,590],[784,634],[770,610]],
+  'B3': [[794,636],[872,592],[908,602],[920,636],[926,674],[820,706],[814,704],[788,644]],
+  'B4': [[780,648],[806,710],[786,712],[756,662]],
+  'B5': [[718,680],[748,662],[776,712],[728,698]],
+  'B6/a': [[630,634],[700,592],[710,592],[730,632],[654,674]],
+  'B6/b': [[674,672],[732,638],[746,656],[688,686]],
+  'B6/c': [[626,638],[648,676],[594,704],[574,668]],
+  'B7/a': [[564,578],[600,642],[566,658],[532,598]],
+  'B7/b': [[606,558],[640,620],[604,640],[568,578]],
+  'B7/c': [[660,522],[670,522],[704,582],[644,616],[608,554]],
+  'B8': [[402,670],[522,602],[550,646],[546,652],[410,728],[384,684]],
+  'B9': [[416,732],[554,654],[572,684],[576,704],[440,782]],
+  'B10': [[444,788],[532,736],[580,712],[592,736],[584,746],[538,772],[456,810]],
+  'B11': [[378,688],[400,726],[382,742],[372,718]],
+  'B12/a': [[380,754],[408,740],[434,784],[380,816],[374,800]],
+  'B12/b': [[366,798],[392,862],[372,868],[344,840]],
+  'B13': [[384,820],[438,790],[442,806],[392,832]],
+  'B13/a': [[606,738],[632,724],[646,758],[616,766]],
+  'B13/b': [[392,840],[420,828],[426,848],[398,860]],
+  'B13/c': [[448,810],[458,834],[434,844],[426,828]],
+  'B13/d': [[460,812],[598,742],[610,772],[470,830]],
+  'C1': [[160,1000],[167,963],[257,893],[340,880],[360,975],[300,1000],[165,1052]],
+  'C2': [[348,940],[390,870],[462,842],[492,918],[354,974]],
+  'C3/a': [[468,838],[504,826],[532,896],[500,914]],
+  'C3/b': [[508,822],[610,780],[616,780],[644,850],[630,862],[546,896],[534,892]],
+  'C3/c': [[620,776],[648,764],[680,840],[652,852],[646,846]],
+  'D1': [[345,995],[372,1000],[398,1102],[280,1158],[185,1075]],
+  'D2/a': [[354,982],[470,934],[500,1006],[488,1016],[384,1058],[376,1050]],
+  'D2/b': [[496,924],[526,1000],[502,1002],[474,934]],
+  'D3/a': [[500,922],[516,916],[544,990],[530,999]],
+  'D3/b': [[516,916],[530,911],[556,988],[544,990]],
+  'D3/c': [[530,911],[684,851],[700,928],[556,988]],
+  'D3/d': [[684,851],[704,843],[728,922],[700,928]],
+  'E1': [[280,1160],[398,1105],[428,1195],[418,1198],[320,1220],[305,1220]],
+  'E2/a': [[424,1146],[498,1116],[510,1148],[444,1208],[418,1152]],
+  'E2/b': [[502,1114],[566,1088],[574,1106],[514,1144]],
+  'E4': [[724,928],[760,916],[790,988],[754,1000]]
+};
+const OUTLINE = [[477,290],[652,260],[707,290],[787,340],[867,400],[937,490],[982,650],[975,740],[880,790],[885,850],[912,938],[867,988],[707,1093],[637,1123],[502,1210],[402,1258],[322,1258],[247,1213],[177,1123],[147,1043],[167,963],[257,893],[327,813],[332,670],[332,530],[347,450],[397,380]];
+
+const catOf = (c) => (INFO[c] || ['nod'])[0];
+const off = new Set();
+let selected = null;
+
+/* --- Parcellák vektorrétege --- */
+const features = Object.entries(POLY).map(([code, px]) => {
+  const ring = px.map(k2m); ring.push(ring[0]);
+  const f = new ol.Feature({ geometry: new ol.geom.Polygon([ring]), code, cat: catOf(code) });
+  f.setId(code);
+  return f;
+});
+const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+const styleFor = (f, res) => {
+  const cat = f.get('cat'), col = CATS[cat][1];
+  const dim = off.size && !off.has(cat);
+  const sel = selected === f.get('code');
+  return new ol.style.Style({
+    fill: new ol.style.Fill({ color: rgba(col, dim ? 0.06 : sel ? 0.62 : 0.42) }),
+    stroke: new ol.style.Stroke({ color: sel ? '#111827' : dim ? 'rgba(255,255,255,.35)' : '#ffffff', width: sel ? 3.5 : 1.5 }),
+    text: res < 1.6 && !dim ? new ol.style.Text({
+      text: f.get('code'), font: '600 12px system-ui,sans-serif',
+      fill: new ol.style.Fill({ color: '#111827' }), stroke: new ol.style.Stroke({ color: 'rgba(255,255,255,.9)', width: 3 }),
+      overflow: true
+    }) : undefined,
+    zIndex: sel ? 2 : 1
+  });
+};
+const parcelSrc = new ol.source.Vector({ features });
+const parcels = new ol.layer.Vector({ source: parcelSrc, style: styleFor, zIndex: 3 });
+
+const outlineRing = OUTLINE.map(k2m); outlineRing.push(outlineRing[0]);
+const outlineLayer = new ol.layer.Vector({
+  source: new ol.source.Vector({ features: [new ol.Feature(new ol.geom.Polygon([outlineRing]))] }),
+  style: new ol.style.Style({ stroke: new ol.style.Stroke({ color: '#e7c66b', width: 3 }) }),
+  zIndex: 2
+});
+
+/* --- KFK légifotó: a képet affin transzformációval a térképre rajzoljuk, a terület körvonalára vágva --- */
+const orthoImg = new Image();
+orthoImg.src = ORTHO_URL;
+const orthoSrc = new ol.source.ImageCanvas({
+  ratio: 1,
+  canvasFunction: (extent, res, pr, size) => {
+    const cv = document.createElement('canvas'); cv.width = size[0]; cv.height = size[1];
+    if (!orthoImg.complete || !orthoImg.naturalWidth) return cv;
+    const kx = size[0] / (extent[2] - extent[0]), ky = size[1] / (extent[3] - extent[1]);
+    const toPx = (p) => { const m = k2m(p); return [(m[0] - extent[0]) * kx, (extent[3] - m[1]) * ky]; };
+    const o = toPx([0, 0]), ax = toPx([1000, 0]), ay = toPx([0, 1000]);
+    const g = cv.getContext('2d');
+    g.setTransform((ax[0] - o[0]) / 1000, (ax[1] - o[1]) / 1000, (ay[0] - o[0]) / 1000, (ay[1] - o[1]) / 1000, o[0], o[1]);
+    g.beginPath(); OUTLINE.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.clip();
+    g.drawImage(orthoImg, 0, 0);
+    return cv;
+  }
+});
+orthoImg.onload = () => orthoSrc.changed();
+const ortho = new ol.layer.Image({ source: orthoSrc, opacity: 0.85, zIndex: 1 });
+
+/* --- Alaptérképek --- */
+const osm = new ol.layer.Tile({ source: new ol.source.OSM(), visible: false });
+const sat = new ol.layer.Tile({
+  source: new ol.source.XYZ({
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    maxZoom: 19, attributions: 'Műholdkép © Esri, Maxar, Earthstar Geographics'
+  })
+});
+
+const map = new ol.Map({
+  target: 'map',
+  layers: [osm, sat, ortho, outlineLayer, parcels],
+  view: new ol.View({ center: ol.proj.fromLonLat([20.385469, 47.865897]), zoom: 16, maxZoom: 20 }),
+  controls: ol.control.defaults.defaults({ rotate: false, attributionOptions: { collapsible: true } })
+});
+const fitAll = () => {
+  const narrow = innerWidth < 720;
+  map.getView().fit(outlineLayer.getSource().getExtent(), { padding: narrow ? [120, 20, 40, 20] : [40, 360, 40, 320], duration: 0 });
+};
+map.once('change:size', fitAll);
+requestAnimationFrame(() => { map.updateSize(); fitAll(); });
+
+/* --- Jelmagyarázat / szűrés --- */
+const catsEl = document.getElementById('cats'), clearBtn = document.getElementById('clear');
+const counts = {}; features.forEach((f) => { counts[f.get('cat')] = (counts[f.get('cat')] || 0) + 1; });
+Object.entries(CATS).forEach(([k, [label, col]]) => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'cat'; b.setAttribute('aria-pressed', 'false');
+  b.innerHTML = `<span class="dot" style="background:${col}"></span><span></span><span class="n">${counts[k] || 0}</span>`;
+  b.children[1].textContent = label;
+  b.onclick = () => { off.has(k) ? off.delete(k) : off.add(k); b.setAttribute('aria-pressed', off.has(k)); clearBtn.hidden = !off.size; parcels.changed(); };
+  catsEl.appendChild(b);
+});
+clearBtn.onclick = () => { off.clear(); catsEl.querySelectorAll('.cat').forEach((b) => b.setAttribute('aria-pressed', 'false')); clearBtn.hidden = true; parcels.changed(); };
+
+/* --- Alaptérkép és légifotó kapcsolók --- */
+document.querySelectorAll('[data-base]').forEach((b) => b.onclick = () => {
+  const isSat = b.dataset.base === 'sat';
+  sat.setVisible(isSat); osm.setVisible(!isSat);
+  document.querySelectorAll('[data-base]').forEach((x) => x.setAttribute('aria-pressed', x === b));
+});
+const orthoChk = document.getElementById('ortho'), orthoOp = document.getElementById('orthoOp');
+orthoChk.onchange = () => { ortho.setVisible(orthoChk.checked); orthoOp.disabled = !orthoChk.checked; };
+orthoOp.oninput = () => ortho.setOpacity(orthoOp.value / 100);
+
+/* --- Infobox --- */
+const info = document.getElementById('info');
+const show = (code) => {
+  selected = code; parcels.changed();
+  if (!code) { info.classList.remove('on'); return; }
+  const d = INFO[code] || ['nod', 'Ehhez a parcellához még nincs leírás.', [], 'A jelmagyarázat nem tartalmazza ezt a parcellát. Az adatlap a GeoServer-rétegből tölthető majd.'];
+  const [label, col] = CATS[d[0]];
+  document.getElementById('iDot').style.background = col;
+  document.getElementById('iCat').textContent = label;
+  document.getElementById('iCode').textContent = code;
+  document.getElementById('iTitle').textContent = d[1];
+  const vars = document.getElementById('iVars'); vars.innerHTML = '';
+  d[2].forEach((v) => { const s = document.createElement('span'); s.className = 'chip'; s.textContent = v; s.style.cssText = `background:${rgba(col, .08)};color:${col};border-color:${rgba(col, .3)}`; vars.appendChild(s); });
+  document.getElementById('iVarsWrap').style.display = d[2].length ? '' : 'none';
+  const note = document.getElementById('iNote'); note.textContent = d[3]; note.style.display = d[3] ? '' : 'none';
+  info.classList.add('on');
+};
+document.getElementById('close').onclick = () => show(null);
+
+const hit = (px) => map.forEachFeatureAtPixel(px, (f) => f, { layerFilter: (l) => l === parcels });
+map.on('singleclick', (e) => { const f = hit(e.pixel); show(f ? f.get('code') : null); });
+map.on('pointermove', (e) => { if (e.dragging) return; map.getTargetElement().style.cursor = hit(e.pixel) ? 'pointer' : ''; });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') show(null); });
+
+show('A6/a');
+}
+</script>
+</body>
+</html>
